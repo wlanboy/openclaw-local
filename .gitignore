@@ -1,0 +1,3 @@
+config/.env
+config/openclaw.json
+config/agents/main/agent/models.json
