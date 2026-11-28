@@ -5,6 +5,8 @@ Keine Cloud-Dienste, keine externen Abhängigkeiten — alle Daten bleiben lokal
 
 Das Setup kombiniert einen lokalen LLM-Server (Ollama) mit dem OpenClaw Gateway, das ein Web-Dashboard und eine API bereitstellt.
 
+Das Schwesterprojekt [hermes-local](https://github.com/wlanboy/hermes-local) baut dasselbe Setup mit dem Hermes-Agenten (`nousresearch/hermes-agent`) auf. Dort laufen Dashboard und OpenAI-kompatible API auf getrennten Ports. Hier stellt der OpenClaw Gateway beides auf Port `18789` bereit, und das interaktive CLI läuft in einem eigenen Container `openclaw-cli`.
+
 ## Überblick
 
 | Komponente | Beschreibung | Port |
