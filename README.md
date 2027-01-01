@@ -14,12 +14,12 @@ Das Schwesterprojekt [hermes-local](https://github.com/wlanboy/hermes-local) bau
 | **Ollama** | Lokaler LLM-Server | `11434` |
 | **OpenClaw Gateway** | KI-Agent + Web-Dashboard + API | `18789` |
 
-Das Standard-Modell ist `qwen3.5:4b` — CPU-tauglich und benötigt ca. 3 GB RAM.
+Das Standard-Modell ist `qwen3.5:2b`. Zum RAM-Bedarf siehe [Modellvergleich](#modellvergleich).
 
 ## Voraussetzungen
 
 - [Docker](https://docs.docker.com/get-docker/) und [Docker Compose](https://docs.docker.com/compose/install/)
-- ca. 5 GB freier Speicherplatz (Modell + Images)
+- mindestens 10 GB freier Speicherplatz (das OpenClaw-Image belegt ca. 2,7 GB, `qwen3.5:2b` ebenfalls ca. 2,7 GB, dazu das Ollama-Image)
 
 ## Schritt-für-Schritt
 
@@ -41,8 +41,8 @@ Konfiguration ist auf zwei Dateien aufgeteilt:
 
 | Datei | Zweck |
 |---|---|
-| `.env` | Docker-Level — Image-Tag, Port und Gateway-Token |
-| `config/.env` | OpenClaw-intern — API-Keys und Messenger-Secrets |
+| `.env` | Docker-Level: Image-Tag, Ports und Gateway-Token |
+| `config/.env` | OpenClaw-intern: API-Keys und Messenger-Secrets |
 
 Die `.env` enthält folgende Variablen:
 
@@ -50,13 +50,19 @@ Die `.env` enthält folgende Variablen:
 |---|---|---|
 | `OPENCLAW_IMAGE` | Docker-Image für OpenClaw | `ghcr.io/openclaw/openclaw:latest` |
 | `OLLAMA_TAG` | Docker-Image-Tag für Ollama | `latest` |
-| `OPENCLAW_GATEWAY_TOKEN` | Auth-Token (leer = auto-generiert) | *(leer)* |
+| `OPENCLAW_GATEWAY_TOKEN` | Auth-Token für Dashboard und API | *(leer, in Schritt 3 erzeugen)* |
 | `OPENCLAW_GATEWAY_PORT` | Port des Web-Dashboards | `18789` |
+| `OPENCLAW_HOST_IP` | Host-Adresse für den Gateway-Port | `127.0.0.1` |
+| `OLLAMA_HOST_IP` | Host-Adresse für den Ollama-Port | `127.0.0.1` |
 | `OPENCLAW_TZ` | Zeitzone | `Europe/Berlin` |
 
-Modell-Provider API-Keys (Anthropic, OpenAI etc.) in `config/.env` eintragen — nur notwendig, wenn kein Ollama verwendet wird.
+Modell-Provider API-Keys (Anthropic, OpenAI etc.) in `config/.env` eintragen. Das ist nur nötig, wenn kein Ollama verwendet wird. Die Datei wird bei jedem `docker compose up` in den Container kopiert.
+
+Die Ports sind nur auf dem eigenen Rechner erreichbar. Für den Zugriff aus dem Netzwerk die `*_HOST_IP`-Variable auf `0.0.0.0` setzen. Ollama hat keine Anmeldung. Das Dashboard akzeptiert ohne weitere Konfiguration nur `localhost` und `127.0.0.1`, von einem anderen Rechner aus ist ein SSH-Tunnel der einfachste Weg: `ssh -L 18789:127.0.0.1:18789 <host>`.
 
 ### 3. Container starten
+
+Zuerst das Gateway-Token erzeugen:
 
 ```bash
 echo "OPENCLAW_GATEWAY_TOKEN=$(openssl rand -hex 32)" >> .env
@@ -74,26 +80,27 @@ docker compose --profile ollama up -d
 docker compose up -d
 ```
 
-Beim ersten Start wird das OpenClaw-Image gepullt (~500 MB).
+Beim ersten Start wird das OpenClaw-Image gepullt. Ohne eigene `config/openclaw.json` gilt die Ollama-Konfiguration.
 
 ### 4. Modell herunterladen (nur mit Ollama-Profil)
 
 ```bash
 docker exec ollama ollama pull qwen3.5:2b
-docker exec ollama ollama pull qwen3.5:4b
-docker exec ollama ollama pull qwen3.5:9b
-docker exec ollama ollama pull google/gemma-4-e2b
 ```
+
+Für ein anderes Modell dieses laden und in `config/openclaw.json` unter `agents.defaults.model.primary` eintragen (siehe [Provider wechseln](#provider-wechseln)).
 
 Das Modell wird in `~/.ollama` gespeichert und steht nach einem Neustart sofort zur Verfügung.
 
 ### 5. Dashboard öffnen
 
-```
-http://localhost:18789
+Einen einmaligen Anmelde-Link erzeugen:
+
+```bash
+docker compose exec openclaw-gateway node dist/index.js dashboard --json --browser-only
 ```
 
-Beim ersten Start führt OpenClaw durch ein kurzes Onboarding zur Konfiguration des Modell-Providers.
+Den Wert von `browserUrl` innerhalb von zehn Minuten im Browser auf dem Docker-Host öffnen. Er ist ein Zugangsschlüssel, also nicht weitergeben. Wurde `OPENCLAW_GATEWAY_PORT` geändert, im Link `18789` an beiden Stellen durch den eigenen Port ersetzen.
 
 ## Provider wechseln
 
@@ -116,18 +123,20 @@ cp config/openclaw-lmstudio.json config/openclaw.json
 docker compose up -d
 ```
 
-Nach dem Kopieren den Container neu starten, falls er bereits läuft:
+Lief das Gateway schon, danach neu starten:
 
 ```bash
 docker compose restart openclaw-gateway
 ```
+
+[config/init.sh](config/init.sh) übernimmt `config/openclaw.json` nur, wenn sich die Datei seit dem letzten Start geändert hat. Änderungen aus dem Dashboard bleiben so erhalten, werden aber beim nächsten Wechsel überschrieben.
 
 ## Interaktives CLI
 
 Für einen Chat direkt im Terminal:
 
 ```bash
-docker exec -it openclaw-cli node dist/index.js chat
+docker compose run --rm openclaw-cli chat
 ```
 
 ## Nützliche Befehle
@@ -140,10 +149,10 @@ docker compose logs -f openclaw-gateway
 docker compose restart openclaw-gateway
 
 # Alle Container stoppen
-docker compose down
+docker compose --profile ollama down
 
 # Volumes löschen (setzt Konfiguration zurück)
-docker compose down -v
+docker compose --profile ollama down -v
 
 # Verfügbare Modelle in Ollama anzeigen
 docker exec ollama ollama list
@@ -154,11 +163,13 @@ curl -fsS http://localhost:18789/healthz
 
 ## Modellvergleich
 
-Alle Werte für Q4_K_M-Quantisierung bei vollem 128K Kontext. RAM-Werte schließen Modellgewichte, KV-Cache und Ollama-Overhead ein.
+Download-Größen laut Ollama-Registry (Stand Januar 2027):
 
-| Modell | Parameter | Gewichte | KV-Cache (128K) | RAM gesamt | CPU-tauglich |
-|---|---|---|---|---|---|
-| `google/gemma-4-e2b` | 2B | ~1,3 GB | ~4 GB | ~6 GB | langsam |
-| `qwen3.5:2b` | 2B | ~1,4 GB | ~6 GB | ~8 GB | langsam |
-| `qwen3.5:4b` | 4B | ~2,5 GB | ~10 GB | ~13 GB | ✗ |
-| `qwen3.5:9b` | 9B | ~5,5 GB | ~18 GB | ~24 GB | ✗ |
+| Modell | Download |
+|---|---|
+| `qwen3.5:2b` | 2,7 GB |
+| `qwen3.5:4b` | 3,3 GB |
+| `gemma4:e2b` | 4,6 GB |
+| `qwen3.5:9b` | 6,6 GB |
+
+Der RAM-Bedarf liegt darüber und wächst mit der Kontextlänge. Nach dem Laden zeigt `docker exec ollama ollama ps` den tatsächlichen Verbrauch.

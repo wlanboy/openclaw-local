@@ -6,7 +6,8 @@ services:
     volumes:
       - ./config:/config-source:ro
       - openclaw-config:/home/node/.openclaw
-    command: ["sh", "-c", "cp -n /config-source/* /home/node/.openclaw/"]
+      - openclaw-workspace:/home/node/.openclaw/workspace
+    command: ["sh", "/config-source/init.sh"]
     restart: "no"
 
   ollama:
@@ -15,12 +16,11 @@ services:
     container_name: ollama
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "${OLLAMA_HOST_IP:-127.0.0.1}:11434:11434"
     volumes:
       - ~/.ollama:/root/.ollama
     environment:
       - OLLAMA_HOST=0.0.0.0
-      - OLLAMA_ORIGINS=*
     healthcheck:
       test: ["CMD-SHELL", "ollama list || exit 1"]
       interval: 30s
@@ -60,10 +60,10 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "${OPENCLAW_GATEWAY_PORT:-18789}:18789"
+      - "${OPENCLAW_HOST_IP:-127.0.0.1}:${OPENCLAW_GATEWAY_PORT:-18789}:18789"
     init: true
     command:
-      ["node", "dist/index.js", "gateway", "--bind", "${OPENCLAW_GATEWAY_BIND:-lan}", "--port", "18789"]
+      ["node", "dist/index.js", "gateway", "--bind", "lan", "--port", "18789"]
     healthcheck:
       test:
         ["CMD", "node", "-e", "fetch('http://127.0.0.1:18789/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -75,8 +75,8 @@ services:
       - openclaw-net
 
   openclaw-cli:
+    profiles: [cli]
     image: ${OPENCLAW_IMAGE:-ghcr.io/openclaw/openclaw:latest}
-    container_name: openclaw-cli
     network_mode: "service:openclaw-gateway"
     env_file:
       - path: .env
